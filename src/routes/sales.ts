@@ -3,6 +3,8 @@ import { FieldValue } from "firebase-admin/firestore";
 import { z } from "zod";
 import { db } from "../config/firebase.js";
 import { HttpError } from "../lib/errors.js";
+import { visibleTo } from "../middleware/auth.js";
+import { ownerId, scopeIdFromReq, scopedDocs } from "../lib/scope.js";
 
 // Money is integer paise; quantity may be fractional (litres).
 const saleSchema = z.object({
@@ -23,15 +25,14 @@ const saleSchema = z.object({
 const router = Router();
 
 router.get("/", async (req, res) => {
-  let q: FirebaseFirestore.Query = db.collection("sales");
-  if (typeof req.query.customerId === "string") q = q.where("customerId", "==", req.query.customerId);
-  const snap = await q.orderBy("createdAt", "desc").limit(500).get();
-  res.json(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+  let rows = await scopedDocs("sales", scopeIdFromReq(req));
+  if (typeof req.query.customerId === "string") rows = rows.filter((r) => r.customerId === req.query.customerId);
+  res.json(rows);
 });
 
 router.get("/:id", async (req, res) => {
   const doc = await db.collection("sales").doc(String(req.params.id)).get();
-  if (!doc.exists) throw new HttpError(404, "Not found");
+  if (!doc.exists || !visibleTo(req.user!, doc.get("vendorId"))) throw new HttpError(404, "Not found");
   res.json({ id: doc.id, ...doc.data() });
 });
 
@@ -47,7 +48,7 @@ router.post("/", async (req, res) => {
       customerRef,
       ...productIds.map((id) => db.collection("products").doc(id)),
     );
-    if (!customerDoc.exists) throw new HttpError(400, "Customer not found");
+    if (!customerDoc.exists || !visibleTo(req.user!, customerDoc.get("vendorId"))) throw new HttpError(400, "Customer not found");
     const products = new Map(productDocs.map((d) => [d.id, d]));
 
     const items = input.items.map((i) => {
@@ -76,6 +77,7 @@ router.post("/", async (req, res) => {
       amountPaid: input.amountPaid,
       due,
       ...(input.note ? { note: input.note } : {}),
+      vendorId: ownerId(req.user!),
       createdAt: FieldValue.serverTimestamp(),
       createdBy: req.user!.uid,
     };
