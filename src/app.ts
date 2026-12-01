@@ -5,6 +5,7 @@ import { env } from "./config/env.js";
 import { errorHandler, notFound } from "./lib/errors.js";
 import { requireAuth } from "./middleware/auth.js";
 import customers from "./routes/customers.js";
+import dailyStatus from "./routes/dailyStatus.js";
 import dashboard from "./routes/dashboard.js";
 import health from "./routes/health.js";
 import payments from "./routes/payments.js";
@@ -28,6 +29,7 @@ export function createApp() {
   api.use(requireAuth);
   api.use("/", users); // /me, /admin/users, /admin/vendors, /team/staff
   api.use("/dashboard", dashboard);
+  api.use("/daily-status", dailyStatus);
   api.use("/customers", customers);
   api.use("/products", products);
   api.use("/suppliers", suppliers);
